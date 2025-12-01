@@ -1,0 +1,14 @@
+{
+  "name": "aoc2025",
+  "private": true,
+  "scripts": {
+    "run:day": "./run_day.sh",
+    "run:all": "./run_all.sh"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  }
+}
