@@ -4,88 +4,147 @@ import { readFileSync } from "fs";
  * I'm assuming that the ranges are "small", i.e. no more than 1 digit difference between min and max
  */
 class Range {
-  public min: number;
-  public max: number;
-  private minDigits: number;
-  private maxDigits: number;
-  private allValid = false;
+  private min: number;
+  private max: number;
+  private digits: number = -1;
+  private subRanges?: [Range, Range];
+  private invalidIDs: Set<number> = new Set();
 
-  public constructor(str: string) {
-    const [min, max] = str.split("-");
-    this.minDigits = min!.length;
-    this.maxDigits = max!.length;
-    this.min = parseInt(min!, 10);
-    this.max = parseInt(max!, 10);
+  public constructor(min: number, max: number, digits: number);
+  public constructor(str: string);
+  public constructor(strOrMin: string | number, max?: number, digits?: number) {
+    if (typeof strOrMin === "string") {
+      const [min, max] = strOrMin.split("-");
+      this.min = parseInt(min!, 10);
+      this.max = parseInt(max!, 10);
 
-    this.clamp();
+      const minDigits = min!.length;
+      const maxDigits = max!.length;
+      const digitDiff = maxDigits - minDigits;
+
+      if (digitDiff > 1) {
+        throw new Error("wrong digit diff assumption");
+      }
+
+      if (digitDiff === 0) {
+        this.digits = minDigits;
+        return;
+      }
+
+      // needs subRanges
+      const digitThreshold = Math.pow(10, minDigits);
+      this.subRanges = [
+        new Range(this.min, digitThreshold - 1, minDigits),
+        new Range(digitThreshold, this.max, maxDigits),
+      ];
+
+      return;
+    }
+
+    this.min = strOrMin;
+    this.max = max!;
+    this.digits = digits!;
   }
 
-  public getInvalidSum(): number {
-    if (this.allValid) {
-      return 0;
+  public getInvalidSum(all = false): number {
+    this.reset();
+
+    if (all) {
+      this.findAllInvalidIDs();
+    } else {
+      this.findInvalidIDs();
+    }
+
+    return this.getSum();
+  }
+
+  private getSum(): number {
+    if (this.subRanges) {
+      return this.subRanges[0].getSum() + this.subRanges[1].getSum();
+    }
+
+    return [...this.invalidIDs].reduce((s, p) => s + p, 0);
+  }
+
+  private reset() {
+    if (this.subRanges) {
+      this.subRanges[0].reset();
+      this.subRanges[1].reset();
+      return;
+    }
+
+    this.invalidIDs.clear();
+  }
+
+  private findAllInvalidIDs(): void {
+    if (this.subRanges) {
+      this.subRanges[0].findAllInvalidIDs();
+      this.subRanges[1].findAllInvalidIDs();
+      return;
+    }
+
+    const halfDigits = Math.ceil(this.digits / 2);
+    for (let d = halfDigits; d >= 1; d--) {
+      this.findInvalidIDs(d);
+    }
+  }
+
+  private findInvalidIDs(repeatingDigits?: number): void {
+    if (this.subRanges) {
+      this.subRanges[0].findInvalidIDs(repeatingDigits);
+      this.subRanges[1].findInvalidIDs(repeatingDigits);
+      return;
+    }
+
+    if (!repeatingDigits) {
+      repeatingDigits = Math.ceil(this.digits / 2);
+    }
+
+    if (this.digits === 1 || this.digits % repeatingDigits !== 0) {
+      return;
     }
 
     let invalidSum = 0;
 
-    // minDigits == maxDigits because of clamping
-    const halfDigitDivider = Math.pow(10, this.minDigits / 2);
+    const calcCutoff = (repeatedPart: number): number => {
+      return Array(repetitions - 1)
+        .fill(repeatedPart)
+        .map((val, index) => val * Math.pow(10, repeatingDigits * index))
+        .reduce((sum, part) => sum + part, 0);
+    };
 
-    const minFirstHalf = Math.floor(this.min / halfDigitDivider);
-    const minSecondHalf = this.min % halfDigitDivider;
-    const maxFirstHalf = Math.floor(this.max / halfDigitDivider);
-    const maxSecondHalf = this.max % halfDigitDivider;
+    const repetitions = this.digits / repeatingDigits;
+    const digitDivider = Math.pow(10, this.digits - repeatingDigits);
+    const minFirstDigits = Math.floor(this.min / digitDivider);
+    const maxFirstDigits = Math.floor(this.max / digitDivider);
+    const minRestDigits = this.min % digitDivider;
+    const maxRestDigits = this.max % digitDivider;
+    const minCutoff = calcCutoff(minFirstDigits);
+    const maxCutoff = calcCutoff(maxFirstDigits);
 
-    if (minFirstHalf === maxFirstHalf) {
+    if (minFirstDigits === maxFirstDigits) {
       // there can be only 1 or 0
-      if (minSecondHalf <= minFirstHalf && maxSecondHalf >= maxFirstHalf) {
-        return minFirstHalf * halfDigitDivider + minFirstHalf;
+      if (minRestDigits <= minCutoff && maxRestDigits >= maxCutoff) {
+        this.invalidIDs.add(minFirstDigits * digitDivider + minCutoff);
       }
 
-      return 0;
-    }
-
-    if (minSecondHalf <= minFirstHalf) {
-      invalidSum += minFirstHalf * halfDigitDivider + minFirstHalf;
-    }
-
-    if (maxSecondHalf >= maxFirstHalf) {
-      invalidSum += maxFirstHalf * halfDigitDivider + maxFirstHalf;
-    }
-
-    const firstHalfDiff = maxFirstHalf - minFirstHalf;
-    for (let fHalf = minFirstHalf + 1; fHalf < maxFirstHalf; fHalf++) {
-      invalidSum += fHalf * halfDigitDivider + fHalf;
-    }
-
-    return invalidSum;
-  }
-
-  private clamp() {
-    const minOdd = this.minDigits % 2 === 1;
-    const digitDiff = this.maxDigits - this.minDigits;
-
-    if (digitDiff > 1) {
-      throw new Error("wrong digit diff assumption");
-    }
-
-    if (digitDiff === 0) {
-      if (minOdd) {
-        // both odd, there won't be half repetition
-        this.allValid = true;
-      }
-
-      // both even, no need to clamp
       return;
     }
 
-    if (minOdd) {
-      this.min = Math.pow(10, this.minDigits);
-      this.minDigits++;
-      return;
+    if (minRestDigits <= minCutoff) {
+      invalidSum += minFirstDigits * digitDivider + minCutoff;
+      this.invalidIDs.add(minFirstDigits * digitDivider + minCutoff);
     }
 
-    this.max = Math.pow(10, this.minDigits) - 1;
-    this.maxDigits--;
+    if (maxRestDigits >= maxCutoff) {
+      invalidSum += maxFirstDigits * digitDivider + maxCutoff;
+      this.invalidIDs.add(maxFirstDigits * digitDivider + maxCutoff);
+    }
+
+    for (let fHalf = minFirstDigits + 1; fHalf < maxFirstDigits; fHalf++) {
+      invalidSum += fHalf * digitDivider + calcCutoff(fHalf);
+      this.invalidIDs.add(fHalf * digitDivider + calcCutoff(fHalf));
+    }
   }
 }
 
@@ -100,5 +159,12 @@ console.log(
   "Part1:",
   ranges
     .map((range) => range.getInvalidSum())
+    .reduce((sum, partialSum) => sum + partialSum, 0)
+);
+
+console.log(
+  "Part2:",
+  ranges
+    .map((range) => range.getInvalidSum(true))
     .reduce((sum, partialSum) => sum + partialSum, 0)
 );
