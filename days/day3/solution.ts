@@ -7,19 +7,31 @@ class Bank {
     this.batteries = line.split("").map((battery) => parseInt(battery, 10));
   }
 
-  public calcMaxJoltage(): number {
-    const [maxFirstDigit, maxFirstDigitIndex] = this.batteries
-      .slice(0, this.batteries.length - 1)
+  public calcMaxJoltage(
+    digitsLeft: number,
+    startingPos = 0,
+    digits: number[] = []
+  ): number {
+    if (digitsLeft < 1) {
+      return digits
+        .toReversed()
+        .reduce((num, digit, index) => num + digit * Math.pow(10, index), 0);
+    }
+
+    const [maxDigit, maxDigitIndex] = this.batteries
+      .slice(startingPos, this.batteries.length - digitsLeft + 1)
       .reduce(
         ([max, maxIndex], current, index) =>
           current > max ? [current, index] : [max, maxIndex],
         [0, -1]
       );
 
-    return this.batteries
-      .slice(maxFirstDigitIndex + 1)
-      .map((secondDigit) => maxFirstDigit * 10 + secondDigit)
-      .reduce((max, num) => (num > max ? num : max), 0);
+    digits.push(maxDigit);
+    return this.calcMaxJoltage(
+      digitsLeft - 1,
+      startingPos + maxDigitIndex + 1,
+      digits
+    );
   }
 }
 
@@ -34,6 +46,13 @@ const banks = parseInput();
 console.log(
   "Part1:",
   banks
-    .map((bank) => bank.calcMaxJoltage())
+    .map((bank) => bank.calcMaxJoltage(2))
+    .reduce((sum, partialSum) => sum + partialSum, 0)
+);
+
+console.log(
+  "Part2:",
+  banks
+    .map((bank) => bank.calcMaxJoltage(12))
     .reduce((sum, partialSum) => sum + partialSum, 0)
 );
